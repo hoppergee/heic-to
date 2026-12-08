@@ -33,12 +33,14 @@ const loadWorker = () => {
     return worker
 }
 
-const decodeBuffer = async (buffer) => {
+// Resolves with ImageData, or with an ImageBitmap made in the worker when
+// `bitmap` is true. `buffer` is transferred to the worker.
+const decodeBuffer = async (buffer, bitmap, options) => {
 	return new Promise((resolve, reject) => {
     loadWorker()
 		const id = (Math.random() * new Date().getTime()).toString();
-		const message = { id, buffer };
-    worker.postMessage(message);
+		const message = { id, buffer, bitmap, options };
+    worker.postMessage(message, [buffer]);
     const handleEvent = (event) => {
       if (event.data.id === id) {
         event.currentTarget.removeEventListener("message", handleEvent);
@@ -46,13 +48,23 @@ const decodeBuffer = async (buffer) => {
         if (event.data.error) {
           return reject(event.data.error);
         }
-        return resolve(event.data.imageData);
+        if (event.data.bitmap) {
+          return resolve(event.data.bitmap);
+        }
+        return resolve(new ImageData(event.data.data, event.data.width, event.data.height));
       }
     }
     const handleError = (event) => {
       event.currentTarget.removeEventListener("message", handleEvent);
       event.currentTarget.removeEventListener("error", handleError);
-      return reject(event.data);
+      // The worker failed to start (e.g. blocked by a Content Security Policy)
+      // or crashed. Drop it so the next call starts a new one instead of
+      // waiting forever on this one.
+      if (worker === event.currentTarget) {
+        worker.terminate();
+        worker = undefined;
+      }
+      return reject(new Error(event.message || "heic-to: the conversion worker failed"));
     }
     worker.addEventListener("message", handleEvent);
     worker.addEventListener("error", handleError);
@@ -81,8 +93,7 @@ const releaseCanvas = (canvas) => {
 const heicTo = async ({blob, type, quality, options}) => {
   if (type == "bitmap") {
     const imageBuffer = await blob.arrayBuffer();
-    const imageData = await decodeBuffer(imageBuffer);
-    return createImageBitmap(imageData, options);
+    return decodeBuffer(imageBuffer, true, options);
   } else {
     const imageBuffer = await blob.arrayBuffer()
     let canvas;
