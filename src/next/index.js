@@ -57,7 +57,14 @@ const decodeBuffer = async (buffer, bitmap, options) => {
     const handleError = (event) => {
       event.currentTarget.removeEventListener("message", handleEvent);
       event.currentTarget.removeEventListener("error", handleError);
-      return reject(event.data);
+      // The worker failed to start (e.g. blocked by a Content Security Policy)
+      // or crashed. Drop it so the next call starts a new one instead of
+      // waiting forever on this one.
+      if (worker === event.currentTarget) {
+        worker.terminate();
+        worker = undefined;
+      }
+      return reject(new Error(event.message || "heic-to: the conversion worker failed"));
     }
     worker.addEventListener("message", handleEvent);
     worker.addEventListener("error", handleError);

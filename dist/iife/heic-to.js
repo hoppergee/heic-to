@@ -82,7 +82,11 @@ var HeicTo = (() => {
           const handleError = (event) => {
             event.currentTarget.removeEventListener("message", handleEvent);
             event.currentTarget.removeEventListener("error", handleError);
-            return reject(event.data);
+            if (worker === event.currentTarget) {
+              worker.terminate();
+              worker = void 0;
+            }
+            return reject(new Error(event.message || "heic-to: the conversion worker failed"));
           };
           worker.addEventListener("message", handleEvent);
           worker.addEventListener("error", handleError);
