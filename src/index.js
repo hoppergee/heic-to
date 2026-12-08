@@ -33,12 +33,14 @@ const loadWorker = () => {
     return worker
 }
 
-const decodeBuffer = async (buffer) => {
+// Resolves with ImageData, or with an ImageBitmap made in the worker when
+// `bitmap` is true. `buffer` is transferred to the worker.
+const decodeBuffer = async (buffer, bitmap, options) => {
 	return new Promise((resolve, reject) => {
     loadWorker()
 		const id = (Math.random() * new Date().getTime()).toString();
-		const message = { id, buffer };
-    worker.postMessage(message);
+		const message = { id, buffer, bitmap, options };
+    worker.postMessage(message, [buffer]);
     const handleEvent = (event) => {
       if (event.data.id === id) {
         event.currentTarget.removeEventListener("message", handleEvent);
@@ -46,7 +48,10 @@ const decodeBuffer = async (buffer) => {
         if (event.data.error) {
           return reject(event.data.error);
         }
-        return resolve(event.data.imageData);
+        if (event.data.bitmap) {
+          return resolve(event.data.bitmap);
+        }
+        return resolve(new ImageData(event.data.data, event.data.width, event.data.height));
       }
     }
     const handleError = (event) => {
@@ -81,8 +86,7 @@ const releaseCanvas = (canvas) => {
 const heicTo = async ({blob, type, quality, options}) => {
   if (type == "bitmap") {
     const imageBuffer = await blob.arrayBuffer();
-    const imageData = await decodeBuffer(imageBuffer);
-    return createImageBitmap(imageData, options);
+    return decodeBuffer(imageBuffer, true, options);
   } else {
     const imageBuffer = await blob.arrayBuffer()
     let canvas;
