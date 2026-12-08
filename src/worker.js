@@ -52,7 +52,15 @@ onmessage = async (message) => {
 
   try {
     const imageData = await decodeBuffer(message.data.buffer);
-    postMessage({ id, imageData, error: "" });
+    if (message.data.bitmap) {
+      // Create the bitmap here and transfer it, so neither the pixel copy nor
+      // createImageBitmap runs on the page's main thread.
+      const bitmap = await createImageBitmap(imageData, message.data.options);
+      postMessage({ id, bitmap, error: "" }, [bitmap]);
+    } else {
+      const { width, height, data } = imageData;
+      postMessage({ id, width, height, data, error: "" }, [data.buffer]);
+    }
   } catch (e) {
 		postMessage({
 			id,
